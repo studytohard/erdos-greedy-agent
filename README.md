@@ -1,4 +1,4 @@
-﻿# LLM-MATH-AGENT
+# LLM-MATH-AGENT
 
 **A real LLM-in-the-loop research agent for experimental mathematics.**
 
