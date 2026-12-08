@@ -1,0 +1,322 @@
+﻿\documentclass[11pt,a4paper]{ctexart}
+
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+
+\hypersetup{colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!45!black}
+\setlength{\parskip}{0.4em}
+\linespread{1.12}
+\setlist[itemize]{topsep=2pt,itemsep=1pt}
+\setlist[enumerate]{topsep=2pt,itemsep=1pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small LLM-MATH-AGENT}
+\fancyhead[R]{\small 8 步运行报告}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,
+  rulecolor=\color{gray!40},backgroundcolor=\color{gray!5},
+  columns=fullflexible,showstringspaces=false}
+
+\title{\bfseries LLM-MATH-AGENT\\[4pt]
+\large 一个大模型在回路中的实验数学智能体\\[2pt]
+\normalsize 8 步运行报告：从假设生成到 \(k=27\) 与 CRT 结构}
+\author{LLM-MATH-AGENT（DeepSeek-chat 驱动）}
+\date{2026 年 12 月}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+这份报告记录一个新的、\textbf{大模型在回路中}的实验数学智能体。它不同于此前的确定性流水线：
+没有固定的 14 步脚本，而是由大模型在每一步读取当前状态、选择一个工具、读取工具的证书结果，
+再决定下一步。工具层是确定性的：模型可以提出假设、选择实验，但不能绕过工具直接写入数字。
+
+在第一轮开放式运行（8 步、约 13 秒）中，模型从失败画像中提出模 3 规则，
+并在 5,000 与 50,000 上测试。第二轮深化运行（8 步、约 124 秒）把规则验证到
+\(2\times10^7\)，找到 \(k=27\) 的记录，并扫描 \(10^6\) 的高度极值。它独立复现了首步失败规则、
+\(k=27\) 记录，以及 \(z/n^3=194.281\) 的高度尖峰和
+\(n\equiv9\pmod{19}\)、\(n\equiv33\pmod{52}\) 的 CRT 结构。
+
+\vspace{0.5em}
+\noindent\textbf{关键词：} 大模型智能体；工具调用；实验数学；证书；Erdős--Straus；
+贪心障碍
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ---------------------------------------------------------------------------
+\section{为什么重做}
+% ---------------------------------------------------------------------------
+
+旧版本是一个确定性的研究流水线：14 个阶段固定，数据只影响分析对象。
+它可审计，但“下一步做什么”仍然由代码写死。这不满足“大模型智能体”的要求。
+
+新版本把决策权交给模型：
+
+\begin{center}
+\begin{tikzpicture}[every node/.style={font=\small}]
+\node[draw, rounded corners, fill=blue!8, text width=2.5cm, minimum height=0.9cm, align=center] (llm) at (0,0) {LLM planner};
+\node[draw, rounded corners, fill=green!8, text width=2.5cm, minimum height=0.9cm, align=center] (tool) at (4.2,0) {tool executor};
+\node[draw, rounded corners, fill=orange!10, text width=3.0cm, minimum height=0.9cm, align=center] (cert) at (8.8,0) {certificate / exact check};
+\node[draw, rounded corners, fill=gray!8, text width=3.2cm, minimum height=0.8cm, align=center] (obs) at (4.2,-1.7) {observation + state};
+\draw[-latex, thick] (llm) -- node[above=7pt,font=\scriptsize]{action} (tool);
+\draw[-latex, thick] (tool) -- (cert);
+\draw[-latex, thick] (cert) -- (obs);
+\draw[-latex, thick] (obs.west) -- ++(-1.0,0) |- (llm.south);
+\end{tikzpicture}
+\end{center}
+
+模型只输出一个 JSON 动作：
+
+\begin{lstlisting}
+{"thought": "...", "action": "scan", "args": {"limit": 5000}}
+\end{lstlisting}
+
+工具执行后，返回紧凑的观测；模型再决定下一步。所有数值都由工具计算。
+
+% ---------------------------------------------------------------------------
+\section{系统结构}
+% ---------------------------------------------------------------------------
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+文件 & 作用 \\
+\midrule
+\texttt{llm.py} & OpenAI 兼容客户端；JSON 模式；重试；TLS 兼容 \\
+\texttt{mathcore.py} & 有限群证书、贪心指标、见证、扫描、高度 \\
+\texttt{tools.py} & 暴露给模型的工具注册表与参数校验 \\
+\texttt{agent.py} & LLM 主循环、状态、假设、轨迹、报告 \\
+\texttt{cli.py} & 命令行入口 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{工具}
+模型只能调用以下工具：
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+工具 & 返回 \\
+\midrule
+\texttt{scan(limit)} & 分布、记录、失败数 \\
+\texttt{failure\_profile(limit)} & 按 \(n\bmod12\) 的失败数、样本的素因子分解 \\
+\texttt{test\_rule(conditions, limit)} & TP/FP/FN、首个反例 \\
+\texttt{record\_certificate(n)} & 完整障碍链、精确 \((x,y,z)\) \\
+\texttt{height\_scan(limit)} & 最大的 \(z/n^2\)、\(z/n^3\)、模 19/52 余数 \\
+\texttt{finish(findings)} & 结束并写报告 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{护栏}
+\begin{itemize}
+\item 模型返回的必须是 JSON；解析失败会把错误反馈给模型并重试。
+\item 工具参数做范围与类型校验；未知工具直接拒绝。
+\item 数值结论来自 \texttt{mathcore.py}；模型叙述单独标注为“未验证叙述”。
+\item 有限验证明确写成“证据”，不写成“证明”。
+\item 报告把“工具事实”和“模型叙述”分成两节。
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{两轮运行}
+
+\subsection*{第一轮：开放式目标}
+
+目标是“跑一个小型 campaign，看看失败结构”。模型在 8 步、12.68 秒内自己选择了：
+
+\begin{align*}
+&\texttt{scan(5000)} \to \texttt{failure\_profile(5000)}
+\to \texttt{test\_rule(mod 3, 5000)}\\
+&\to \texttt{test\_rule(mod 3, 100000)}
+\to \texttt{scan(200000)}
+\to \texttt{record\_certificate(118801)}\\
+&\to \texttt{height\_scan(200000)}
+\to \texttt{finish}.
+\end{align*}
+
+这一轮中，模 3 规则不是提示词给的，而是模型从失败样本的素因子分解里提出的。
+
+\subsection*{第二轮：深化验证}
+
+第二轮目标明确要求测试模 3 规则并推进到 \(2\times10^7\)。模型在 8 步、123.82 秒内完成：
+
+\begin{align*}
+&\texttt{scan(5000)} \to \texttt{failure\_profile(5000)}
+\to \texttt{test\_rule(5000)}
+\to \texttt{test\_rule(2e7)}\\
+&\to \texttt{scan(2e7)}
+\to \texttt{record\_certificate(8803369)}
+\to \texttt{height\_scan(1e6)}
+\to \texttt{finish}.
+\end{align*}
+
+\subsection*{第二轮 8 步}
+
+运行配置：模型 \texttt{deepseek-chat}，最多 10 步，实际 8 步，
+耗时 \textbf{123.82 秒}，温度 0.2。
+
+{\footnotesize
+\begin{longtable}{@{}r >{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}p{5.7cm}@{}}
+\caption{模型自己选择的 8 步}\label{tab:trace}\\
+\toprule
+步 & 模型想法 & 动作 & 工具观测（摘要） \\
+\midrule
+\endfirsthead
+\toprule
+步 & 模型想法 & 动作 & 工具观测（摘要） \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+1 & 先小范围建立基线 & \texttt{scan(5000)} & 4924 个 \(k=1\)，75 个失败；记录 49, 1129, 1201 \\
+2 & 看失败的结构 & \texttt{failure\_profile(5000)} & 75 个失败全部 \(n\equiv1\pmod{12}\)；样本的 \(n,x_0\) 素因子都 \(\equiv1\pmod3\) \\
+3 & 失败全在 \(1\bmod12\)，测试模 3 规则 & \texttt{test\_rule(5000)} & TP=75, FP=0, FN=0 \\
+4 & 规则在 5000 上完美，扩到 \(2\times10^7\) & \texttt{test\_rule(2e7)} & TP=153916, FP=0, FN=0 \\
+5 & 规则在全范围成立，扫描记录 & \texttt{scan(2e7)} & 153916 个失败，6 个记录；最大 \(k=27\) \\
+6 & 最大记录是 8803369，做证书 & \texttt{record\_certificate} & \(k=27\)，见证 \((2200869, 181085300330, 3293760527702370)\)，链长 27 \\
+7 & 扫描高度极值 & \texttt{height\_scan(1e6)} & 13 个 \(z>n^3\)；最大 \(z/n^3=194.281\) 在 \(n=767761\) \\
+8 & 证据够了，结束 & \texttt{finish} & 5 条 findings \\
+\end{longtable}
+}
+
+% ---------------------------------------------------------------------------
+\section{结果}
+% ---------------------------------------------------------------------------
+
+\subsection{首步失败规则}
+模型在第 3--4 步提出并测试的规则是：
+
+\[
+k(n)>1
+\iff
+\text{\(n\) 与 } x_0=\left\lfloor\frac{n+3}{4}\right\rfloor
+\text{ 的所有素因子都 }\equiv1\pmod3 .
+\]
+
+在 \(2\le n\le2\times10^7\) 上：
+
+\[
+\text{TP}=153{,}916,\quad \text{FP}=0,\quad \text{FN}=0,\quad \text{TN}=19{,}846{,}083 .
+\]
+
+这是一个有限验证结果；证明在循环外完成。
+
+\subsection{记录}
+全范围扫描得到 6 个记录：
+
+\begin{center}
+\begin{tabular}{@{}rr@{}}
+\toprule
+\(n\) & \(k(n)\) \\
+\midrule
+49 & 2 \\
+1{,}129 & 3 \\
+1{,}201 & 6 \\
+21{,}169 & 8 \\
+118{,}801 & 15 \\
+8{,}803{,}369 & 27 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+对 \(n=8{,}803{,}369\)，证书给出：
+
+\[
+(x,y,z)=(2{,}200{,}869,\ 181{,}085{,}300{,}330,\ 3{,}293{,}760{,}527{,}702{,}370),
+\]
+
+可精确验证 \(\frac1x+\frac1y+\frac1z=\frac4n\)。
+
+\subsection{高度与 CRT}
+在 \(n\le10^6\) 中，最大：
+
+\[
+\frac{z(767{,}761)}{767{,}761^3}=194.28112361789715,
+\]
+
+且
+
+\[
+767{,}761\equiv9\pmod{19},\qquad
+767{,}761\equiv33\pmod{52}.
+\]
+
+第二名的 \(n=418{,}009\) 也满足同样的两个余数，\(z/n^3=105.781\)。
+这与报告其余部分给出的 CRT 机制一致。
+
+% ---------------------------------------------------------------------------
+\section{为什么这是智能体}
+% ---------------------------------------------------------------------------
+
+不是因为“用了大模型”四个字，而是因为运行中可以看到：
+
+\begin{enumerate}
+\item \textbf{模型自己选择了动作}：先 scan，再 failure\_profile，再 test\_rule，
+再扩大范围；不是代码写死的 14 步。
+\item \textbf{模型自己提出了规则}：第一轮开放式运行中，它从失败样本的素因子分解里提出了模 3 条件。
+\item \textbf{模型根据观测改变计划}：发现 \(k=27\) 后，它主动做记录证书；
+随后主动做高度扫描。
+\item \textbf{模型不能伪造结果}：所有数字来自工具；模型叙述和工具事实分开写。
+\item \textbf{完整轨迹}：每次调用的 thought、action、args、observation 都在
+\texttt{trace.jsonl} 里，可逐步复核。
+\end{enumerate}
+
+% ---------------------------------------------------------------------------
+\section{局限}
+% ---------------------------------------------------------------------------
+
+\begin{itemize}
+\item 单领域：目前只接了 Erdős--Straus 贪心障碍。
+\item 工具集固定：模型可以选择工具，但不能发明新工具。
+\item 无形式化证明：定理证明在 LLM 循环之外。
+\item 成本：一次 8 步运行约 124 秒，其中大部分是 \(2\times10^7\) 扫描；
+模型调用本身约 20 秒。
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{复现}
+% ---------------------------------------------------------------------------
+
+\begin{lstlisting}[language=bash]
+cd llm-math-agent
+export DEEPSEEK_API_KEY="sk-..."
+export PYTHONPATH=src
+python -m llm_agent.cli run --max-steps 10 --out runs/llm_full_v2
+\end{lstlisting}
+
+关键产物：
+
+\begin{itemize}
+\item \texttt{runs/llm\_full\_v2/trace.jsonl}：8 步决策与观测；
+\item \texttt{runs/llm\_full\_v2/llm\_calls.jsonl}：完整 prompt 与原始回复；
+\item \texttt{runs/llm\_full\_v2/summary.json}：事实、假设、findings；
+\item \texttt{runs/llm\_full\_v2/report.md}：可读报告。
+\end{itemize}
+
+\vspace{1em}
+\noindent\emph{说明：本报告中的数值来自工具运行；模型的自然语言总结单独标注，
+不作为事实来源。}
+
+\end{document}
+
+

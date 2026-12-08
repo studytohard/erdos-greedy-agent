@@ -1,225 +1,165 @@
-# ERDOS-GREEDY-AGENT
+﻿# LLM-MATH-AGENT
 
-**An autonomous experimental-mathematics agent for greedy obstructions in the
-Erdős–Straus equation.**
+**A real LLM-in-the-loop research agent for experimental mathematics.**
 
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Report](https://img.shields.io/badge/report-PDF-c8553d.svg)](report/report.pdf)
+Unlike the earlier deterministic pipeline, this agent has no fixed 14-step
+script. On every turn the LLM reads the current state, chooses the next tool,
+and decides when to stop. The tools are certified: the model can choose *what*
+to test, but it cannot write a number into the result without a tool call.
 
-> **TL;DR.** Instead of asking whether `4/n = 1/x + 1/y + 1/z` has *some*
-> solution, the agent studies the **first success of the simplest greedy
-> search**.  It proves an exact first-step criterion, scans `n ≤ 2×10⁷` with
-> zero false positives/negatives, finds the record `k(8,803,369) = 27`, and
-> discovers a CRT mechanism that makes the greedy witness height unbounded
-> along an explicit congruence class.
+The recorded campaign uses `deepseek-chat`. Two runs are kept:
 
-This repository contains the agent, the recorded run, the full audit trail,
-the generated figures, and the [PDF report](report/report.pdf) (Chinese, with
-an English abstract).
+| run | goal | steps | time | key result |
+|---|---|---|---|---|
+| `runs/llm_open_v2` | open-ended small campaign | 8 | 12.7 s | model itself proposes the mod-3 rule; record 118801 |
+| `runs/llm_full_v2` | deepen to 2×10⁷ | 8 | 123.8 s | zero-error audit; k=27; z/n³=194.281; CRT residues |
+
+The first run is the evidence for autonomous rule discovery. The second run is
+a guided validation/scale-up, not a second independent discovery.
+
+See [`runs/llm_full_v2/report.md`](runs/llm_full_v2/report.md) and the PDF
+[`report/report_llm.pdf`](report/report_llm.pdf).
 
 ---
 
-## Key results
+## Why this is an agent, not a pipeline
 
-| Result | Statement |
+The loop is:
+
+```text
+LLM proposes action
+      ↓
+tool executes + certificate
+      ↓
+observation returns to LLM
+      ↓
+LLM updates its plan
+```
+
+The first, open-ended run was not hardcoded. The model chose:
+
+```text
+scan(5000)
+→ failure_profile(5000)
+→ test_rule(mod 3, 5000)
+→ test_rule(mod 3, 100,000)
+→ scan(200,000)
+→ record_certificate(118,801)
+→ height_scan(200,000)
+→ finish
+```
+
+The second run was a guided scale-up whose goal named the mod-3 rule, but the
+model still chose the limits, the record to certificate, and the height range:
+
+```text
+scan(5000)
+→ failure_profile(5000)
+→ test_rule(mod 3, 5000)
+→ test_rule(mod 3, 20,000,000)
+→ scan(20,000,000)
+→ record_certificate(8,803,369)
+→ height_scan(1,000,000)
+→ finish
+```
+
+The trace is in [`runs/llm_full_v2/trace.jsonl`](runs/llm_full_v2/trace.jsonl),
+including the model's `thought` before each action.
+
+---
+
+## Architecture
+
+```text
+src/llm_agent/
+  llm.py         # OpenAI-compatible client; JSON mode; retries
+  mathcore.py    # certificate, greedy index, witness, scan, height
+  tools.py       # tool registry exposed to the model
+  agent.py       # LLM loop, state, hypotheses, trace, report
+  cli.py         # command line
+```
+
+The model never gets raw Python execution. It can only call:
+
+| tool | purpose |
 |---|---|
-| **Theorem 1** | `k(n) > 1` **iff** every prime factor of `n` and of `⌊(n+3)/4⌋` is `≡ 1 (mod 3)`. |
-| **Corollary** | Every first-step failure satisfies `n ≡ 1 (mod 12)`. |
-| **Audit** | On `2 ≤ n ≤ 2×10⁷`: 153,916 positives, 19,846,083 negatives, **0 FP / 0 FN**. |
-| **Record** | `k(8,803,369) = 27` (previous record in this run: `k(118,801) = 15`). |
-| **Height** | `z(767,761) ≈ 8.79×10¹⁹`, i.e. `z/n³ ≈ 194.3`; for `n ≡ 9 (mod 19), n ≡ 33 (mod 52)`, `z/n³ = (n+19)(n²+19n+52)/(3952 n²) → ∞`. |
-| **Conjectures** | `k(n)` is unbounded; `z(n)/n³` is unbounded; record holders `> 49` are prime. |
+| `scan(limit)` | distribution, records, failures |
+| `failure_profile(limit)` | failures by residue + factorizations |
+| `test_rule(conditions, limit)` | TP/FP/FN of a proposed rule |
+| `record_certificate(n)` | full obstacle chain + exact witness |
+| `height_scan(limit)` | top `z/n²`, `z/n³`, residues |
+| `finish(findings)` | end the campaign |
 
-The full proof, the 14-step agent trace, all certificates, and the discussion
-of the conjectures are in **[report/report.pdf](report/report.pdf)**.
-
-![records](runs/main/figures/records.png)
+All math results are computed in `mathcore.py`; the LLM only chooses actions.
 
 ---
 
-## What is the agent?
+## Setup
 
-`ERDOS-GREEDY-AGENT` is a deterministic, auditable research loop:
-
-```
-observe  ->  hypothesise  ->  design experiment  ->  execute + certificate
-   ^                                                        |
-   +---------------  reflect & update beliefs  <------------+
-```
-
-It is **not** an LLM wrapper.  Its reasoning state is explicit:
-
-- **Beliefs**: nine hypotheses (`H0` … `H8`) with status
-  `proposed / supported / refuted / theorem` and evidence.
-- **Tools**: range scanner, finite-group step certificate, exact witness
-  builder, generic feature library, beam-search conjunction learner, record
-  anatomy, height scanner, growth-model fitter.
-- **Audit trail**: every step is written to `trace.jsonl` with
-  thought → action → observation, and every numerical claim can be reproduced.
-
-The agent is deliberately small and dependency-light: the mathematical core is
-standard-library Python; `matplotlib` is used only to render figures.
-
-### The certificate in one paragraph
-
-For a fixed `n ≡ 1 (mod 4)` and step `j`, put `x = (n+4j−1)/4`, `a = 4j−1`,
-`b = nx`, `g = gcd(a,b)`, `p = a/g`, `q = b/g`.  Then
-
-```
-4/n = 1/x + 1/y + 1/z   <=>   (p y − q)(p z − q) = q²
-```
-
-so the step succeeds iff some divisor `d | q²` satisfies `d ≡ −q (mod p)`.
-After shifting by `q`, this is a finite-group membership test: does `−1` lie in
-the set of reachable divisor residues `S_j`?  This is why `2×10⁷` is reachable
-in seconds instead of searching over `y, z`.
-
----
-
-## Quick start
-
-### Requirements
-
-- Python ≥ 3.10
-- `matplotlib` (figures only)
+Python 3.10+; **no third-party dependencies** for the agent itself.
 
 ```bash
-python -m pip install -r requirements.txt
+cd llm-math-agent
+export DEEPSEEK_API_KEY="sk-..."       # or LLM_API_KEY
+export LLM_MODEL="deepseek-chat"       # optional
+export LLM_BASE_URL="https://api.deepseek.com"  # any OpenAI-compatible base
 ```
 
-### Run the recorded campaign
+On this machine the client can also read the local DSH `DEEPSEEK_API_KEY`
+fallback from `~/.dsh/.credentials.yaml`; do not commit that file.
 
-Linux/macOS:
+## Run
 
 ```bash
 export PYTHONPATH=src
-python -m es_agent.cli run --n-max 20000000 --out runs/main
+python -m llm_agent.cli run --max-steps 10 --out runs/llm_full_v2
 ```
 
-Windows PowerShell:
-
-```powershell
-$env:PYTHONPATH = "src"
-python -m es_agent.cli run --n-max 20000000 --out runs/main
-```
-
-Typical runtime: **~84 s** single-process, ~1 GB peak memory.  A small demo:
+Custom goal:
 
 ```bash
-python -m es_agent.cli run --n-max 200000 --out runs/demo
+python -m llm_agent.cli run \
+  --max-steps 10 \
+  --out runs/my_run \
+  --goal "Run a campaign to n=2e7. Test the mod-3 rule, find the largest record, certificate it, height_scan 1e6, and finish."
 ```
 
-### Rebuild the report
+## Recorded runs
 
-```bash
-cd report
-latexmk -xelatex report.tex
-```
+`runs/llm_campaign/` — open-ended run: 8 steps, 19.2 s; model proposes mod-3
+rule, tests it to 50,000, certificates `n=21,169`, height scan to 50,000.
 
-The checked-in PDF is `report/report.pdf` (20 pages).
+`runs/llm_full_v2/` — guided scale-up: 8 steps, 123.8 s; 2×10⁷ audit, `k=27`,
+`z/n³=194.281`, CRT residues.
 
-### Tests
+Each run contains:
 
-```bash
-python -m unittest discover -s tests -v
-```
+- `trace.jsonl` — model decisions + tool observations;
+- `llm_calls.jsonl` — full prompts and raw responses (audit);
+- `summary.json` — facts, hypotheses, findings;
+- `report.md` — readable report.
 
-The suite covers:
+Result: 8 steps, ~124 s, `deepseek-chat`.
+`test_rule` at `2×10⁷`: TP=153,916, FP=0, FN=0.
 
-- exact witness verification for `n ≤ 500`,
-- known records,
-- the `n ≡ 1 (mod 12)` corollary,
-- the conjunction learner,
-- an end-to-end small agent campaign.
+## Guardrails
 
----
+- The model's output must be a JSON action; invalid JSON gets an error message
+  and a retry.
+- Tool arguments are validated; unknown tools are rejected.
+- Numeric claims are produced by `mathcore.py`, not by the model.
+- `report.md` separates **verified tool facts** from **model's final narrative**.
+- Finite checks are explicitly labelled as evidence, not proof.
 
-## Repository layout
+## Limitations
 
-```
-.
-├── src/es_agent/
-│   ├── domain.py        # greedy step, finite-group certificate, witness, scan
-│   ├── rules.py         # generic features + beam-search conjunction learner
-│   ├── analysis.py      # rule audit, record certificates, heights, growth fits
-│   ├── agent.py         # belief state, agenda, 14-step campaign, trace
-│   ├── plotting.py      # figures
-│   └── cli.py           # `python -m es_agent.cli`
-├── runs/main/           # recorded run: summary.json, trace.jsonl, trace.md, figures
-├── data/                # small scan / height summaries
-├── report/              # LaTeX source, PDF, figures
-├── tests/               # unittest suite
-├── docs/                # short mathematical notes
-├── README.md
-├── LICENSE
-├── requirements.txt
-└── pyproject.toml
-```
-
-## Recorded run at a glance
-
-| item | value |
-|---|---|
-| range | `2 ≤ n ≤ 20,000,000` |
-| trace steps | 14 |
-| elapsed | 83.56 s |
-| exact calibration | 4,999 witnesses, 0 mismatches |
-| brute-force cross-check | `n ≤ 1500`, 0 mismatches |
-| rule audit | 0 FP / 0 FN |
-| max `k(n)` | 27 at `n = 8,803,369` |
-| max `z/n³` | 194.281 at `n = 767,761` |
-
-The run is deterministic: rerunning the command above on the same Python
-version reproduces the same trace and summary.
-
----
-
-## Mathematical status (important)
-
-- **Proved here**: Theorem 1 and the CRT height formula (Proposition 6.4).
-- **Finite audit**: the rule and the records are verified up to `2×10⁷`.
-- **Open / conjectural**: unboundedness of `k(n)`, unboundedness of
-  `z(n)/n³`, and the record-prime conjecture.
-
-Nothing in this repository solves the Erdős–Straus conjecture.  The point is a
-reusable *experimental pipeline*: the agent discovers structure, the
-certificates keep it honest, and the open part is stated explicitly.
-
----
-
-## 中文摘要
-
-本项目开发了一个自主实验数学智能体，用于研究 Erdős–Straus 方程
-`4/n = 1/x + 1/y + 1/z` 的“贪心障碍”。智能体从最小可行分母开始逐步尝试，
-用有限群除子证书判定每一步，并在 `n ≤ 2×10⁷` 上完成零反例审计。
-
-- **定理**：首步失败当且仅当 `n` 与 `⌊(n+3)/4⌋` 的所有素因子都
-  `≡ 1 (mod 3)`；推论：失败只在 `n ≡ 1 (mod 12)`。
-- **记录**：`k(8,803,369) = 27`。
-- **高度机制**：沿 `n ≡ 9 (mod 19)`、`n ≡ 33 (mod 52)`，
-  `z/n³ = (n+19)(n²+19n+52)/(3952n²) → ∞`。
-- **开放猜想**：`k(n)` 无界、`z(n)/n³` 无界、记录持有者最终为素数。
-
-完整的 14 步运行轨迹、证明、图表与可复现命令见
-[report/report.pdf](report/report.pdf)。
-
----
-
-## Citation
-
-If you use this code or the data, please cite the report:
-
-```bibtex
-@misc{erdosgreedyagent2026,
-  title  = {ERDOS-GREEDY-AGENT: An Autonomous Agent for Greedy Obstructions
-            in the Erd\H{o}s--Straus Equation},
-  author = {ERDOS-GREEDY-AGENT},
-  year   = {2026},
-  note   = {Code and report: https://github.com/studytohard/erdos-greedy-agent}
-}
-```
+- One mathematical domain (Erdős–Straus greedy obstructions).
+- The model chooses among a fixed tool set; it cannot invent new tools yet.
+- No formal proof assistant; the theorem is proved outside the loop.
+- A real run costs a small number of LLM calls and several minutes of CPU for
+  the 2×10⁷ scan.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT.
+

@@ -1,1 +1,2 @@
-matplotlib>=3.7
+# No third-party dependencies for the agent itself.
+# deepseek-chat is called over the OpenAI-compatible HTTP API using urllib.

@@ -1,23 +1,12 @@
-# Build the report with XeLaTeX (TeX Live 2025 or later).
-#
-#   make            -> report.pdf
-#   make clean      -> remove auxiliary files
-#   make distclean  -> remove auxiliary files and report.pdf
+LATEX = latexmk -xelatex -interaction=nonstopmode
 
-LATEX = latexmk -xelatex -interaction=nonstopmode -halt-on-error
+all: report_llm.pdf
 
-.PHONY: all clean distclean
-
-all: report.pdf
-
-report.pdf: report.tex figures/agent_loop.png figures/failure_residue.png \
-            figures/growth.png figures/height_ratio.png figures/heights.png \
-            figures/k_distribution.png figures/obstruction_chain.png \
-            figures/records.png
-	$(LATEX) report.tex
+report_llm.pdf: report_llm.tex
+	$(LATEX) report_llm.tex
 
 clean:
-	latexmk -c report.tex
+	latexmk -c report_llm.tex
 
 distclean: clean
-	-rm -f report.pdf
+	-rm -f report_llm.pdf
