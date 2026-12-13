@@ -1,5 +1,23 @@
 # LLM-MATH-AGENT
 
+## 自适应分母搜索实验 · Erdős–Straus
+
+[中文研究报告 PDF](adaptive/report.pdf) | [智能体代码](adaptive/research.py) | [完整迭代与分解证书](adaptive/results.json)
+
+固定最多八轮，每轮从 1 到 32 中选择能覆盖最多剩余训练样本的偏移。
+第七轮覆盖全部训练样本后停止。冻结顺序，在 200000 < n ≤ 1000000、
+n ≡ 1 (mod 24) 的 33333 个整数上，与同样最多七次尝试的顺序搜索比较。
+智能体漏掉 14 例，顺序搜索漏掉 33 例。双方各有优势样本，有限计算不构成猜想证明。
+
+在仓库根目录运行 `python adaptive/research.py` 即可重新生成 results.json。
+本实验复用原有 mathcore，采用确定性策略，无需 API 密钥。原有 LLM 实验保留在下方。
+用 `python -m pip install -e .` 后执行 `python -m unittest discover -s tests` 可运行测试。
+重排报告需安装 reportlab，执行 `python adaptive/report.py`，默认使用 Windows 宋体，
+其他系统可设置 CJK_FONT 指向支持中文的 TrueType 字体。
+
+---
+
+
 **A real LLM-in-the-loop research agent for experimental mathematics.**
 
 Unlike the earlier deterministic pipeline, this agent has no fixed 14-step
