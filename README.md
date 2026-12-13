@@ -1,5 +1,39 @@
 # LLM-MATH-AGENT
 
+## 数论研究室 · DeepSeek 实时智能体
+
+[本次真实运行的 PDF](lab/example.pdf) · [八轮原始记录](lab/example.json) · [独立复核](lab/example.audit.json) · [决策与工具](lab/agent.py)
+
+输入目标后，DeepSeek 每轮接收实验历史，选择学习偏移、比较策略、检查反例或结束。
+Python 限定工具和参数，SymPy 复核有理数等式。SQLite 在相同目标下提供最近两次运行的末次测试。
+单次最多 15 轮。工具错误会反馈给模型。预算耗尽、网络中断和模型主动结束分开记录。
+
+### 本地运行
+
+在仓库根目录使用 Python 3.10+。安装依赖后即可免费回放。实时运行会调用付费 API。
+默认模型为 deepseek-flash，使用环境变量 DEEPSEEK_API_KEY 或项目原有的本地 DeepSeek 配置。
+可通过 LLM_MODEL 更换兼容模型。请勿提交密钥。报告默认使用 Windows 宋体，其他系统请设置 CJK_FONT 指向中文 TrueType 字体。
+
+~~~sh
+python -m pip install -r lab/requirements.txt
+python -m streamlit run lab/app.py --server.address 127.0.0.1
+# 或运行命令行实验
+python lab/agent.py --steps 8
+# 无需模型即可复算已发表的实验，并重新生成 PDF
+python lab/check.py lab/example.json
+python lab/render.py lab/example.json
+~~~
+
+运行记录、记忆和报告保存在本地 .lab/。运行相同目标时，历史测试摘要会随目标发给模型。
+复核区间固定为 (1000000,1200000]，不可在反复查看后仍将它视为全新的独立样本。
+本次示例第六轮 JSON 格式错误，第七轮恢复。第二轮与训练区间重叠。
+最终序列 [6,2,3,1,5] 在额外的 8333 例上漏解 11 例，等长顺序搜索漏解 21 例。
+反例仅否定给定序列的覆盖能力。实验没有证明或否定原猜想。
+
+---
+
+
+
 ## 自适应分母搜索实验 · Erdős–Straus
 
 [中文研究报告 PDF](adaptive/report.pdf) | [智能体代码](adaptive/research.py) | [完整迭代与分解证书](adaptive/results.json)

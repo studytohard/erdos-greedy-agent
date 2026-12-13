@@ -75,14 +75,6 @@ class LLMClient:
                 data = json.loads(r.read())
                 usage = data.get("usage", {})
                 return data, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
-        except ssl.SSLCertVerificationError:
-            # Local sandbox uses a TLS-inspecting proxy with an untrusted CA.
-            self._ctx = ssl._create_unverified_context()
-            self._insecure = True
-            with urllib.request.urlopen(req, timeout=self.config.timeout, context=self._ctx) as r:
-                data = json.loads(r.read())
-                usage = data.get("usage", {})
-                return data, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
         except urllib.error.HTTPError as e:
             detail = e.read()[:800].decode("utf-8", "replace")
             raise LLMError(f"HTTP {e.code}: {detail}") from e

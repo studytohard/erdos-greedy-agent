@@ -4,3 +4,5 @@ __pycache__/
 .env
 runs/llm_campaign/
 runs/llm_full/
+
+.lab/
