@@ -1,5 +1,59 @@
 # LLM-MATH-AGENT
 
+## 一组固定偏移量最少需要几项？
+
+[三页研究报告](lab/minimum.pdf) · [第一阶段](lab/cover_run.json) · [第二阶段](lab/followup.json) · [完整决策和返回值](lab/minimum.json) · [临界点核验](lab/thresholds.json) · [千万范围核验](lab/large_check.json) · [外推检验](lab/extension.json)
+
+原版实验比较同样选八项时还漏掉多少例。新版研究一个有限的最优化问题。对所有满足 25 ≤ n ≤ N、n ≡ 1 (mod 24) 的整数，共用一个偏移量集合 S ⊆ {1, …, 32}。每个 n 可用 S 中不同的 j。令 x = (n−1)/4 + j，要求存在正整数 y、z，使 4/n = 1/x + 1/y + 1/z。记 S 的最小大小为 m(N)。
+
+| 样本上限 N（含端点） | m(N) | 一组达到最小值的偏移量 |
+|---|---:|---|
+| 1,000,000 到 1,911,120 | 8 | 4, 6, 8, 10, 12, 15, 18, 30 |
+| 1,911,121 到 8,173,200 | 9 | 在上一行添加 7 |
+| 8,173,201 到 9,504,888 | 10 | 再添加 27 |
+| 9,504,889 到 10,592,520 | 11 | 再添加 1 |
+
+上限为 100 万时，原顺序漏 12 例，原智能体漏 9 例，逐轮贪心漏 1 例，最优八项集合漏 0 例。上限为 1,000 万时，十一项方案的 416,666 组分母均通过整数等式核验。向上扩展到 1,200 万，这组方案仅漏 10,592,521。该数用 j = 2 可以分解。没有据此断定其他十一项集合也失败。以上结论只适用于规定的样本和偏移池，埃尔德什–施特劳斯猜想的一般情形仍待证明。
+
+### 智能体做了什么
+
+DeepSeek Flash 选择实验、提出假设、追查未覆盖的样本并根据实测结果决定下一步。三段记录合并后共 15 次有效数学工具调用和一次末轮总结，续跑继承的操作只算一次。第一阶段三次格式重试没有计入。模型猜测每个最小集合至少含三个 3 的倍数，在 100 万和 80 万时全部符合，在 50 万时有 6 组反例。模型末轮总结把只加 27 的漏解数写成 1，复算为 2。原始记录保留了这处错误。
+
+Python 工具负责构造因子、搜索集合和复核。取最简分数 p/q = 4/n − 1/x 后，有 (py−q)(pz−q) = q²。独立复核用正因子枚举找分母，以 4xyz = n(xy+xz+yz) 检查每个解。若一小部分样本已经排除了某个长度的所有集合，则整个区间也不可能有该长度的解。通过反复加入漏解样本可缩小复核规模。
+
+- [求解工具](lab/cover.py)与[约束生成程序](lab/refine.py)分工完成千万范围搜索。后者从 427 个样本开始，逐步补至 504 个。智能体调用 synthesize 时复用这些约束，重新求解并检查全体样本。
+- [千万下界](lab/verify_large.py)用 8,803,369 强制选入 27，枚举剩余 20,160,075 种九项组合，无一能补齐其余 459 个样本。
+- [补充计算](lab/thresholds.py)对两个临界点分别穷举 28,048,800 种九项组合和 64,512,240 种十项组合。[外推实验](lab/extension.py)单独检验最后一轮的假设。这两项离线工作没有计入模型轮数。
+
+### 如何运行和复核
+
+在仓库根目录用 Python 3.10 或更高版本运行。回放、复算和生成测试证书不需要密钥。大范围搜索和核验会占用较多内存，可能需要数分钟。CSV 参数可省略，指定时请使用尚不存在的文件路径。
+
+```bash
+python -m pip install -r lab/requirements.txt
+python -m streamlit run lab/app.py --server.address 127.0.0.1
+```
+
+默认显示完整研究记录。可以展开逐轮决策，下载 PDF 和 JSON，或用下列命令逐项复核。
+
+```bash
+python lab/check.py lab/minimum.json
+python lab/verify_cover.py --csv nine.csv
+python lab/verify_large.py --csv eleven.csv
+python lab/extension.py
+python lab/thresholds.py --csv ten.csv
+python lab/render.py lab/minimum.json
+```
+
+要从初始样本重新生成约束，可依次执行 `python lab/verify_cover.py --rebuild-core` 和 `python lab/refine.py`，会重写 blocking.json 与 large.json。生成 PDF 时可将 CJK_FONT 设为本地中文字体路径。
+
+如需实时调用，先在本地配置 DEEPSEEK_API_KEY。运行会产生模型用量。将 RUN_ID 替换为实际保存的记录编号。
+
+```bash
+python lab/agent.py --mode cover --steps 10
+python lab/agent.py --resume .lab/RUN_ID.json --steps 5
+```
+
 ## 数论研究室 · DeepSeek 实时智能体
 
 [本次真实运行的 PDF](lab/example.pdf) · [八轮原始记录](lab/example.json) · [独立复核](lab/example.audit.json) · [决策与工具](lab/agent.py)

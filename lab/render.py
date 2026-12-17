@@ -11,6 +11,8 @@ def generate(path):
     import importlib.util
     import shutil
     runner=os.getenv("REPORT_PYTHON")
+    if runner and not Path(runner).is_file():
+        runner=None
     poppler=shutil.which("pdftoppm")
     if not runner and not importlib.util.find_spec("reportlab") and poppler:
         candidate=Path(poppler).parents[4]/"python"/"python.exe"
@@ -28,6 +30,10 @@ def generate(path):
     pdfmetrics.registerFont(TTFont("CN",os.getenv("CJK_FONT","C:/Windows/Fonts/simsun.ttc")))
     data=json.loads(path.read_text(encoding="utf8"))
     output=path.with_suffix(".pdf")
+    if data.get("mode")=="cover":
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        from cover_pdf import create
+        return create(data,output)
     c=Canvas(str(output),pagesize=(595,842))
     c.setTitle("数论研究实验记录")
     ink,teal,gray="#162D46","#007368","#496078"

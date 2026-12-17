@@ -2,21 +2,24 @@
 import json
 import sys
 from pathlib import Path
-from agent import experiment, evaluate, get_spf
+from agent import experiment, evaluate, get_spf, cover
 
 
 def audit(path):
     data=json.loads(path.read_text(encoding="utf8"))
+    calc=cover.execute if data.get("mode")=="cover" else experiment
     order=None
     checked=0
     for item in data["rounds"]:
         if "error" in item["result"] or item["action"]=="finish":
             continue
-        if experiment(item["action"],**item["args"])!=item["result"]:
+        if calc(item["action"],**item["args"])!=item["result"]:
             raise ValueError("Observation mismatch")
         checked+=1
         if item["action"]=="test":
             order=item["args"]["order"]
+    if data.get("mode")=="cover":
+        return dict(checked=checked)
     if not order:
         raise ValueError("No tested strategy")
     samples=range(1000009,1200001,24)
