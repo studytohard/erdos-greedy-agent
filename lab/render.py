@@ -49,7 +49,7 @@ def generate(path):
     def page():
         text(44,42,"数论实验室    /    埃尔德什–施特劳斯猜想                          "+data["id"],11,teal)
         text(44,77,"自适应分母搜索研究记录",22)
-        text(44,103,data["started"][:19]+" UTC    /    "+str(data["rounds"][0].get("model","未知"))+
+        text(44,103,data["started"][:19]+" UTC    /    "+str(next((r["model"] for r in data["rounds"] if "model" in r),"未知"))+
              "    /    "+data["status"]+"    /    "+str(len(data["rounds"]))+" 轮",10,gray)
         text(44,801,"有限实验不能证明原猜想。模型假设与工具实测结果分别列示。",10,gray)
         text(524,801,c.getPageNumber(),10,teal)
@@ -59,13 +59,21 @@ def generate(path):
         text(44,y,line)
         y+=17
     y+=14
+    if data.get("parent"):
+        text(44,y,f'续自 {data["parent"]}，沿用 {data["inherited"]} 轮有效记录。本次失败尝试 {len(data["diagnostics"])} 次。',11,teal)
+        y+=25
+    valid=[r for r in data["rounds"] if r["action"]=="test" and "count" in r["result"]]
+    if valid:
+        last=valid[-1]["result"]
+        text(44,y,f'末次比较  /  共 {last["count"]:,} 例，智能体漏解 {last["misses"]} 例，顺序搜索漏解 {last["baseline"]} 例。',12,teal)
+        y+=26
     audit=path.with_suffix(".audit.json")
     if audit.exists():
         v=json.loads(audit.read_text(encoding="utf8"))
         text(44,y,"外部复核    /    冻结最后一次测试的序列",14,teal)
         y+=24
         summary=(('本次示例中第二轮是训练集复测。' if data['id']=='f70ae30c8d' else '')+f'另在 1,000,000 < n ≤ 1,200,000 的 {v["count"]:,} 例中检验 {v["order"]}，智能体漏解 {v["misses"]} 例，顺序搜索漏解 {v["baseline"]} 例。'
-                 f'仅智能体解出 {v["only_agent"]} 例，仅顺序搜索解出 {v["only_baseline"]} 例。此区间在模型工具上限之外。')
+                 f'仅智能体解出 {v["only_agent"]} 例，仅顺序搜索解出 {v["only_baseline"]} 例。此区间已用于其他实验，仅作复核。')
         for line in wrap(summary):
             text(44,y,line)
             y+=17
@@ -74,11 +82,14 @@ def generate(path):
         a,v=r["args"],r["result"]
         lines=wrap("计划  "+r["plan"])+wrap("假设  "+r["hypothesis"])
         if r["action"]=="invalid":
-            lines=["未能解析模型输出，本轮未调用工具。错误已反馈给下一轮。"]
+            lines=["该轮没有执行实验，保留原始错误。"]
         if "error" in v:
             obs=v["error"]
         elif r["action"]=="test":
             obs=f'{a["lo"]} < n ≤ {a["limit"]}，偏移 {a["order"]}。共 {v["count"]} 例，漏解 {v["misses"]} 例，顺序基线漏解 {v["baseline"]} 例。首个未解样本 {v["first_miss"] or "无"}。'
+        elif r["action"]=="swap":
+            scores="，".join(str(x["remove"])+"→"+str(x["misses"]) for x in v["scores"])
+            obs=f'换入 {a["candidate"]} 前漏解 {v["original"]} 例。移除项与替换后漏解数分别为 {scores}。建议 {v["recommended"]}。'
         elif r["action"]=="learn":
             obs=f'训练上限 {a["limit"]}，预算 {a["budget"]}，选出 {v["order"]}，各轮新增 {v["gains"]}，剩余 {v["remaining"]}。'
         elif r["action"]=="inspect" and "xyz" in v:

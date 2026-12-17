@@ -20,6 +20,7 @@ SYSTEM = """你是数论实验规划者。每轮根据最新工具结果选择�
 研究 n=25,49,... 即 n≡1 mod 24；给定 j，x=(n+4j-1)/4，求正整数 y,z 满足 4/n=1/x+1/y+1/z。
 工具 learn(limit,budget) 在 n<=limit 上贪心学习偏移序列；test(lo,limit,order) 在 lo<n<=limit 比较指定序列与等长自然序，返回未解和首个反例；inspect(n) 用独立枚举找首个成功 j 和分解；finish() 总结证据和局限，不能声称证明猜想。
 limit 在 25..1000000，lo>=0，budget 为 1..8，order 是 1..32 中至多八个不同整数。只使用上述参数。
+当已有8项且inspect找到新偏移时，优先调用 swap(lo,limit,order,candidate) 枚举所有单项替换。随后用test验证推荐序列，再总结。若只剩一轮且已有两次test，选finish。correction非空时按反馈纠错。每次返回单个完整JSON对象。
 从短序列开始，依据失败案例修改假设并重新检验，避免重复。至少做两次不同的 test 后才可结束。用简短中文，避免 Markdown。"""
 def dump(x):
     return json.dumps(x, ensure_ascii=False)
@@ -50,7 +51,7 @@ def experiment(action, **args):
         order = agent.learn(integer(args["budget"],1,8))
         return dict(order=order, remaining=len(agent.pending),
                     gains=[r["gain"] for r in agent.trace])
-    if action != "test":
+    if action not in ("test","swap"):
         raise ValueError("unknown tool")
     lo = integer(args["lo"],0,limit-1)
     order = args["order"]
@@ -61,6 +62,21 @@ def experiment(action, **args):
     samples = range(max(25,lo+1+(-lo)%24),limit+1,24)
     if not samples:
         raise ValueError("empty interval")
+    if action=="swap":
+        candidate=integer(args["candidate"],1,32)
+        if candidate in order:
+            raise ValueError("candidate already present")
+        _,original=evaluate(samples,order,spf)
+        scores=[]
+        for j in order:
+            trial=[candidate if x==j else x for x in order]
+            _,missed=evaluate(samples,trial,spf)
+            scores.append(dict(remove=j,misses=len(missed),fixed=len(original-missed),
+                               lost=len(missed-original)))
+        best=min(scores,key=lambda r:(r["misses"],r["lost"],r["remove"]))
+        proposed=[candidate if x==best["remove"] else x for x in order]
+        return dict(original=len(original),scores=scores,
+                    recommended=proposed if best["misses"]<=len(original) else order)
     rows, a = evaluate(samples,order,spf)
     _, b = evaluate(samples,list(range(1,len(order)+1)),spf)
     return dict(count=len(samples), misses=len(a), baseline=len(b),
@@ -68,83 +84,124 @@ def experiment(action, **args):
                 only_baseline=len(a-b), remaining=[r["remaining"] for r in rows])
 
 
-def decide(client, state):
-    messages = [{"role":"system","content":SYSTEM},{"role":"user","content":dump(state)}]
-    response = client.chat(messages)
-    return json.loads(response["content"]), response["model"] or client.config.model
+def parse_reply(raw):
+    if not isinstance(raw,str) or not raw.strip():
+        raise ValueError("empty response")
+    text=raw.strip().lstrip("\ufeff")
+    start=text.find("{")
+    if start<0:
+        raise ValueError("no JSON object")
+    obj,end=json.JSONDecoder().raw_decode(text,start)
+    if "{" in text[end:] or text[:start].strip().startswith("["):
+        raise ValueError("ambiguous JSON")
+    return obj
 
 
-def run(goal=GOAL, steps=8, folder=ROOT/".lab", callback=None, planner=None):
-    integer(steps,4,15)
+def decide(client,state):
+    messages=[{"role":"system","content":SYSTEM},{"role":"user","content":dump(state)}]
+    reply=client.chat(messages)
+    return parse_reply(reply["content"]),reply["model"] or client.config.model
+
+
+def fingerprint(action,args):
+    return json.dumps([action,args],sort_keys=True)
+
+
+def run(goal=GOAL,steps=8,folder=ROOT/".lab",callback=None,planner=None,resume=None):
+    """Steps count valid decisions. Resume copies valid evidence into a new file."""
+    integer(steps,1,15)
     if planner is None:
-        config = LLMConfig.from_env()
-        config.model = os.getenv("LLM_MODEL","deepseek-flash")
-        config.timeout = 35
-        client = LLMClient(config)
-        planner = lambda state: decide(client,state)
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(folder/"memory.sqlite")
+        config=LLMConfig.from_env()
+        config.model=os.getenv("LLM_MODEL","deepseek-flash")
+        config.timeout=45
+        client=LLMClient(config)
+        planner=lambda state: decide(client,state)
+    folder=Path(folder)
+    folder.mkdir(parents=True,exist_ok=True)
+    old=json.loads(Path(resume).read_text(encoding="utf8")) if resume else {}
+    goal=old.get("goal",goal)
+    history=[r for r in old.get("rounds",[]) if "error" not in r["result"]
+             and r["action"] not in ("invalid","finish")]
+    db=sqlite3.connect(folder/"memory.sqlite")
     db.execute("CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY, goal TEXT, record TEXT)")
-    memory = [json.loads(x[0]) for x in db.execute(
-        "SELECT record FROM history WHERE goal=? ORDER BY rowid DESC LIMIT 2",(goal,))]
-    previous = [dict(id=m["id"],last=[r for r in m["rounds"] if r["action"]=="test"][-1:])
-                for m in memory]
-    record = dict(id=uuid.uuid4().hex[:10],started=datetime.now(timezone.utc).isoformat(),
-                  goal=goal, memory=previous, rounds=[], status="budget")
-    out = folder/(record["id"]+".json")
-    tests = set()
-    for i in range(steps):
-        item = dict(action="invalid",args={},plan="",hypothesis="")
-        try:
-            choice, model = planner(dict(goal=goal,previous=previous,history=record["rounds"],
-                                         turns_left=steps-i))
-            if not isinstance(choice,dict):
-                raise ValueError("expected JSON object")
-            for k in ("plan","hypothesis","action"):
-                if not isinstance(choice.get(k),str):
-                    raise ValueError("invalid "+k)
-                item[k] = choice[k][:250]
-            action = item["action"]
-            args = choice.get("args",{})
-            if not isinstance(args,dict):
-                raise ValueError("invalid args")
-            item.update(model=model,args=args)
-            if action=="finish":
-                if len(tests)<2:
-                    raise ValueError("need two different tests")
-                record["status"]="finished"
-                result={"tests":len(tests)}
-            else:
-                result=experiment(action,**args)
-                if action=="test":
-                    tests.add((args["lo"],args["limit"],tuple(args["order"])))
-            item["result"]=result
-        except (ValueError,KeyError,TypeError) as exc:
-            item["result"]={"error":str(exc)[:160]}
-        except LLMError:
-            record["status"]="interrupted"
-            item["result"]={"error":"DeepSeek request failed"}
-            if not record["rounds"]:
-                raise
-        record["rounds"].append(item)
-        out.write_text(dump(record),encoding="utf8")
-        db.execute("INSERT OR REPLACE INTO history VALUES (?,?,?)",(record["id"],goal,dump(record)))
-        db.commit()
-        if callback:
-            callback(item)
-        if record["status"]!="budget":
-            break
-    db.close()
-    return out
+    previous=[]
+    for (raw,) in db.execute("SELECT record FROM history WHERE goal=? ORDER BY rowid DESC LIMIT 2",(goal,)):
+        m=json.loads(raw)
+        previous.append(dict(id=m["id"],last=[r for r in m["rounds"]
+            if r["action"]=="test" and "count" in r["result"]][-1:]))
+    record=dict(id=uuid.uuid4().hex[:10],started=datetime.now(timezone.utc).isoformat(),
+        goal=goal,memory=previous,rounds=history,status="running",diagnostics=[],
+        parent=old.get("id"),inherited=len(history),budget=steps)
+    out=folder/(record["id"]+".json")
+    def save():
+        tmp=out.with_suffix(".tmp")
+        tmp.write_text(dump(record),encoding="utf8")
+        tmp.replace(out)
+        with db:
+            db.execute("INSERT OR REPLACE INTO history VALUES (?,?,?)",(record["id"],goal,dump(record)))
+    seen={fingerprint(r["action"],r["args"]) for r in history}
+    tests=sum(r["action"]=="test" for r in history)
+    schema={"inspect":{"n"},"learn":{"limit","budget"},"test":{"lo","limit","order"},
+            "swap":{"lo","limit","order","candidate"},"finish":set()}
+    try:
+        for i in range(steps):
+            feedback=""
+            for attempt in range(3):
+                try:
+                    choice,model=planner(dict(goal=goal,previous=previous,history=history,
+                        turns_left=steps-i,correction=feedback))
+                    if not isinstance(choice,dict) or not all(isinstance(choice.get(k),str)
+                            and choice[k].strip() for k in ("plan","hypothesis","action")):
+                        raise ValueError("missing plan, hypothesis or action")
+                    action=choice["action"]
+                    args=choice.get("args",{})
+                    if action not in schema or not isinstance(args,dict) or set(args)!=schema[action]:
+                        raise ValueError("invalid action or argument names")
+                    key=fingerprint(action,args)
+                    if key in seen:
+                        raise ValueError("duplicate experiment; change parameters or finish")
+                    if action=="finish":
+                        if tests<2:
+                            raise ValueError("need two different tests")
+                        result={"tests":tests}
+                        record["status"]="finished"
+                    else:
+                        result=experiment(action,**args)
+                    item=dict(action=action,args=args,result=result,model=model,
+                        plan=choice["plan"][:250],hypothesis=choice["hypothesis"][:250])
+                    history.append(item)
+                    seen.add(key)
+                    tests+=int(action=="test")
+                    break
+                except (ValueError,TypeError,KeyError,LLMError) as exc:
+                    feedback="DeepSeek request failed" if isinstance(exc,LLMError) else str(exc)[:140]
+                    record["diagnostics"].append(dict(turn=len(history)+1,attempt=attempt+1,error=feedback))
+                    save()
+                    if isinstance(exc,LLMError) or len(record["diagnostics"])>=5 or attempt==2:
+                        record["status"]="interrupted"
+                        save()
+                        if not history and isinstance(exc,LLMError):
+                            raise
+                        return out
+            if i==steps-1 and record["status"]=="running":
+                record["status"]="budget"
+            save()
+            if callback:
+                callback(item)
+            if record["status"]=="finished":
+                break
+        return out
+    finally:
+        db.close()
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--goal",default=GOAL)
     parser.add_argument("--steps",default=8,type=int)
+    parser.add_argument("--resume",type=Path)
     args=parser.parse_args()
-    path=run(args.goal,args.steps,callback=lambda x: print(dump(x),flush=True))
+    path=run(args.goal,args.steps,resume=args.resume,callback=lambda x: print(dump(x),flush=True))
     print(path)
     from render import generate
     generate(path)

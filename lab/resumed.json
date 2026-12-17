@@ -1,0 +1,314 @@
+{
+  "id": "350d8762e9",
+  "started": "2026-12-17T12:23:37.774555+00:00",
+  "goal": "研究 Erdős–Straus 分解。学习短偏移序列，主动寻找反例，再修正序列并在更大区间复验。",
+  "memory": [],
+  "rounds": [
+    {
+      "action": "inspect",
+      "args": {
+        "n": 21169
+      },
+      "plan": "针对最新复验的首个反例 n=21169，先用独立枚举确认其首个成功偏移，再决定如何补入序列。",
+      "hypothesis": "n=21169 存在一个不在 [6,2,3,1,5] 中的较小成功偏移；把它插入序列后可消除该反例并进入下一轮复验。",
+      "model": "deepseek-flash",
+      "result": {
+        "n": 21169,
+        "first": 8,
+        "xyz": [
+          5300,
+          3619900,
+          19157415775
+        ],
+        "factors": "{21169: 1}",
+        "verified": true
+      }
+    },
+    {
+      "action": "test",
+      "args": {
+        "lo": 24,
+        "limit": 1000000,
+        "order": [
+          6,
+          2,
+          3,
+          1,
+          5,
+          8
+        ]
+      },
+      "plan": "把 n=21169 的首个成功偏移 8 追加到序列，在 25<n≤1000000 的区间复验新序列，检查该反例是否消除并定位新的首个反例。",
+      "hypothesis": "偏移序 [6,2,3,1,5,8] 能消除 n=21169，并在百万内比等长自然序留下更少未解，但仍会在更大 n 出现首个反例。",
+      "model": "deepseek-flash",
+      "result": {
+        "count": 41666,
+        "misses": 25,
+        "baseline": 54,
+        "first_miss": 26569,
+        "only_agent": 35,
+        "only_baseline": 6,
+        "remaining": [
+          3715,
+          681,
+          246,
+          158,
+          79,
+          25
+        ]
+      }
+    },
+    {
+      "action": "inspect",
+      "args": {
+        "n": 26569
+      },
+      "plan": "针对最新复验的首个反例 n=26569，先用独立枚举确认其首个成功偏移，再决定是否补入当前序列。",
+      "hypothesis": "n=26569 存在一个不在 [6,2,3,1,5,8] 中的成功偏移；补入后可消除该反例并在后续复验中定位新的首个反例。",
+      "model": "deepseek-flash",
+      "result": {
+        "n": 26569,
+        "first": 4,
+        "xyz": [
+          6646,
+          11771860,
+          6376216197140
+        ],
+        "factors": "{163: 2}",
+        "verified": true
+      }
+    },
+    {
+      "action": "test",
+      "args": {
+        "lo": 24,
+        "limit": 1000000,
+        "order": [
+          6,
+          2,
+          3,
+          1,
+          5,
+          8,
+          4
+        ]
+      },
+      "plan": "把 n=26569 的首个成功偏移 4 追加到序列，在 25<n≤1000000 复验，检查该反例是否消除并定位新的首个反例。",
+      "hypothesis": "偏移序 [6,2,3,1,5,8,4] 能消除 n=26569，并在百万内比等长自然序留下更少未解，但仍会出现新的首个反例。",
+      "model": "deepseek-flash",
+      "result": {
+        "count": 41666,
+        "misses": 19,
+        "baseline": 41,
+        "first_miss": 118801,
+        "only_agent": 29,
+        "only_baseline": 7,
+        "remaining": [
+          3715,
+          681,
+          246,
+          158,
+          79,
+          25,
+          19
+        ]
+      }
+    },
+    {
+      "action": "test",
+      "args": {
+        "lo": 24,
+        "limit": 1000000,
+        "order": [
+          6,
+          2,
+          3,
+          1,
+          5,
+          8,
+          4,
+          15
+        ]
+      },
+      "plan": "把 n=118801 的首个成功偏移 15 追加到当前序列，在 25<n≤1000000 复验，检查该反例是否消除并定位新的首个反例。",
+      "hypothesis": "偏移序 [6,2,3,1,5,8,4,15] 能消除 n=118801，并在百万内比等长自然序留下更少未解，但仍会出现新的首个反例。",
+      "model": "deepseek-flash",
+      "result": {
+        "count": 41666,
+        "misses": 9,
+        "baseline": 12,
+        "first_miss": 347209,
+        "only_agent": 6,
+        "only_baseline": 3,
+        "remaining": [
+          3715,
+          681,
+          246,
+          158,
+          79,
+          25,
+          19,
+          9
+        ]
+      }
+    },
+    {
+      "action": "inspect",
+      "args": {
+        "n": 347209
+      },
+      "plan": "针对最新复验的首个反例 n=347209，先用独立枚举确认其首个成功偏移，再决定如何补入当前序列。",
+      "hypothesis": "n=347209 存在一个不在 [6,2,3,1,5,8,4,15] 中的成功偏移；补入后可消除该反例，并在后续复验中定位新的首个反例。",
+      "model": "deepseek-flash",
+      "result": {
+        "n": 347209,
+        "first": 7,
+        "xyz": [
+          86809,
+          1122266752,
+          210969743744
+        ],
+        "factors": "{347209: 1}",
+        "verified": true
+      }
+    },
+    {
+      "action": "swap",
+      "args": {
+        "lo": 24,
+        "limit": 1000000,
+        "order": [
+          6,
+          2,
+          3,
+          1,
+          5,
+          8,
+          4,
+          15
+        ],
+        "candidate": 7
+      },
+      "result": {
+        "original": 9,
+        "scores": [
+          {
+            "remove": 6,
+            "misses": 19,
+            "fixed": 3,
+            "lost": 13
+          },
+          {
+            "remove": 2,
+            "misses": 11,
+            "fixed": 3,
+            "lost": 5
+          },
+          {
+            "remove": 3,
+            "misses": 11,
+            "fixed": 3,
+            "lost": 5
+          },
+          {
+            "remove": 1,
+            "misses": 9,
+            "fixed": 3,
+            "lost": 3
+          },
+          {
+            "remove": 5,
+            "misses": 18,
+            "fixed": 3,
+            "lost": 12
+          },
+          {
+            "remove": 8,
+            "misses": 22,
+            "fixed": 3,
+            "lost": 16
+          },
+          {
+            "remove": 4,
+            "misses": 9,
+            "fixed": 3,
+            "lost": 3
+          },
+          {
+            "remove": 15,
+            "misses": 12,
+            "fixed": 3,
+            "lost": 6
+          }
+        ],
+        "recommended": [
+          6,
+          2,
+          3,
+          7,
+          5,
+          8,
+          4,
+          15
+        ]
+      },
+      "model": "deepseek-flash",
+      "plan": "已确认 n=347209 的首个成功偏移为 7；现对 8 项序列 [6,2,3,1,5,8,4,15] 枚举所有单项替换，在 25<n≤1000000 比较未解数与首个反例。",
+      "hypothesis": "把某一现有偏移单项替换为 7 能降低百万区间未解数或推迟首个反例，从而得到比当前 8 项序列更优的候选序列。"
+    },
+    {
+      "action": "test",
+      "args": {
+        "lo": 24,
+        "limit": 1000000,
+        "order": [
+          6,
+          2,
+          3,
+          7,
+          5,
+          8,
+          4,
+          15
+        ]
+      },
+      "result": {
+        "count": 41666,
+        "misses": 9,
+        "baseline": 12,
+        "first_miss": 3361,
+        "only_agent": 6,
+        "only_baseline": 3,
+        "remaining": [
+          3715,
+          681,
+          246,
+          192,
+          93,
+          26,
+          17,
+          9
+        ]
+      },
+      "model": "deepseek-flash",
+      "plan": "对单项替换推荐序列 [6,2,3,7,5,8,4,15] 在 25<n≤1000000 复验，检查未解数和首个反例是否改善。",
+      "hypothesis": "用偏移 7 替换偏移 1 后，推荐序列能保持或降低百万区间未解数，并推迟首个反例。"
+    },
+    {
+      "action": "finish",
+      "args": {},
+      "result": {
+        "tests": 4
+      },
+      "model": "deepseek-flash",
+      "plan": "总结本轮证据：八项序列 [6,2,3,1,5,8,4,15] 与替换序列 [6,2,3,7,5,8,4,15] 在 25<n≤1000000 均为 9 个未解，低于等长自然序的 12 个；但替换序列使首个反例提前到 3361，说明单项替换需同时权衡未解数和首个反例。",
+      "hypothesis": "在百万范围内，较短偏移序列可减少未解数，但不同候选对首个反例敏感，现有结果只提供经验证据，不能证明 Erdős–Straus 猜想。"
+    }
+  ],
+  "status": "finished",
+  "diagnostics": [],
+  "parent": "9c2b74b961",
+  "inherited": 6,
+  "budget": 3,
+  "note": "Local memory omitted for publication"
+}

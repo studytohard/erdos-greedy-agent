@@ -1,0 +1,19 @@
+{
+  "checked": 8,
+  "order": [
+    6,
+    2,
+    3,
+    7,
+    5,
+    8,
+    4,
+    15
+  ],
+  "count": 8333,
+  "misses": 1,
+  "baseline": 2,
+  "only_agent": 1,
+  "only_baseline": 0,
+  "both_missed": 1
+}
